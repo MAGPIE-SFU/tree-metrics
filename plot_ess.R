@@ -1,6 +1,9 @@
 library(tidyverse)
 library(scales)
 library(optparse)
+library(ggnewscale)
+
+THRESHOLD <- 1e-6
 
 my_ggsave <- function(p, file.name, width = 9, height = 5.33) {
   ggsave(
@@ -61,19 +64,28 @@ plot_comb_ess <- function(pseudo.ess, approx.ess, frechet.ess, data.labels, filt
     pseudo.ess,
     aes(x = dist, y = Chain.1)#, colour = dataset)
   ) +
-   geom_boxplot(show.legend = FALSE, outliers = FALSE, alpha = 0) +
+   geom_boxplot(
+     aes(color = parity),
+     whisker.colour = "black",
+     staple.colour = "black",
+     box.colour = "black",
+     show.legend = FALSE,
+     outliers = FALSE,
+     alpha = 0
+    ) +
     geom_point(
       data = approx.ess,
-      aes(x = dist, y = approx.ess, colour = small),
+      aes(x = dist, y = approx.ess, colour = parity),
       shape = 18,
       size = 3,
       show.legend = FALSE
     ) +
     geom_point(
       data = frechet.ess,
-      aes(x = dist, y = frechet, colour = small),
+      aes(x = dist, y = frechet, colour = parity),
       shape = 4,
       size = 3,
+      stroke = 1,
       show.legend = FALSE
     ) +
     geom_text(data = approx.ess, aes(x = dist, label = my.label), y = 100, colour = 'red') +
@@ -85,7 +97,7 @@ plot_comb_ess <- function(pseudo.ess, approx.ess, frechet.ess, data.labels, filt
       labels = metric.labels,
       guide = guide_axis(angle = 45)
     ) +
-    scale_colour_manual(breaks = c(TRUE, FALSE), limits = c(TRUE, FALSE), values = c("blue", "black")) +
+    scale_colour_manual(breaks = c("small", "median", "high"), limits = c("small", "median", "high"), values = c("#0099FF", "black", "#FF6666")) +
     theme_bw() +
     my.theme
   
@@ -105,6 +117,7 @@ prefix <- c(
   alpha.low="Ireland_alpha_clean.low", delta.low="Ireland_delta_clean.low", hcv.low="hcv.low", rsv.low = 'RSV2.low',
   alpha.finer="Ireland_alpha_clean.finer", delta.finer="Ireland_delta_clean.finer", hcv.finer="hcv.finer", rsv.finer = 'RSV2.finer',
   `285` = "285", Cratopus = "Cratopus",
+  h3n2 = "h3n2_hmc",
   random.1000 = 'random',
   random.copy.1 = 'random_copy_1', random.copy.4 = 'random_copy_4',
   random.copy.vary9 = 'random_copy_vary9', random.copy.vary2 = 'random_copy_vary2', random.copy.vary5 = 'random_copy_vary5',
@@ -175,6 +188,7 @@ if (pres) {
     "Alpha", "Delta", "HCV", "RSV",
     "Alpha", "Delta", "HCV", "RSV",
     "Weevil (MrBayes)", "Weevil (BEAST)",
+    "Influenza",
     "Random trees",
     "Random trees (2 copies)", "Random trees (5 copies)",
     "Random trees (Poisson p=0.9 copies)", "Random trees (Poisson p=0.5 copies)", "Random trees (Poisson p=0.2 copies)",
@@ -198,6 +212,7 @@ if (pres) {
     "Alpha", "Delta", "HCV", "RSV",
     "Alpha", "Delta", "HCV", "RSV",
     "Weevil (MrBayes)", "Weevil (BEAST)",
+    "Influenza",
     "Toy",
     "Toy-copy-2", "Toy-copy-5",
     "Toy-copyvary-0.9", "Toy-copyvary-0.5", "Toy-copyvary-0.2",
@@ -227,8 +242,14 @@ pseudo.median.ess <- pseudo.ess %>%
   summarize(pseudo = median(Chain.1)) %>%
   ungroup() %>%
   group_by(dataset) %>%
-  mutate(small = pseudo < median(pseudo)) %>%
+  mutate(small = pseudo < median(pseudo) - THRESHOLD, high = pseudo > median(pseudo) + THRESHOLD) %>%
+  mutate(parity = ifelse(small, "small", ifelse(high, "high", "median"))) %>%
   ungroup()
+
+pseudo.ess <- left_join(
+  pseudo.ess, select(pseudo.median.ess, dataset, dist, parity),
+  by = c(dataset = "dataset", dist = "dist")
+)
 
 frechet.ess <- paste0("stats/", prefix, ".frechetess.csv") %>%
   lapply(read_csv) %>%
@@ -237,7 +258,8 @@ frechet.ess <- paste0("stats/", prefix, ".frechetess.csv") %>%
   select(-id) %>%
   filter(dist %in% metrics) %>%
   group_by(dataset) %>%
-  mutate(small = frechet < median(frechet)) %>%
+  mutate(small = frechet < median(frechet) - THRESHOLD,  high = frechet > median(frechet) + THRESHOLD) %>%
+  mutate(parity = ifelse(small, "small", ifelse(high, "high", "median"))) %>%
   ungroup()
 
 approx.ess <- paste0("stats/", prefix, ".approxess.csv") %>%
@@ -247,7 +269,8 @@ approx.ess <- paste0("stats/", prefix, ".approxess.csv") %>%
   select(-id) %>%
   filter(dist %in% metrics) %>%
   group_by(dataset) %>%
-  mutate(small = approx.ess < median(approx.ess)) %>%
+  mutate(small = approx.ess < median(approx.ess) - THRESHOLD,  high = approx.ess > median(approx.ess) + THRESHOLD) %>%
+  mutate(parity = ifelse(small, "small", ifelse(high, "high", "median"))) %>%
   ungroup() %>%
   mutate(
     my.label = ifelse(
@@ -269,11 +292,11 @@ ess.comb.weevil.p <- plot_comb_ess(
   approx.ess,
   frechet.ess,
   data.labels = data.name,
-  filter = c("285", "Cratopus")
+  filter = c("285", "Cratopus", "h3n2_hmc")
 ) -
   geom_hline(
   aes(yintercept = y),
-  data = tibble(y = c(7502, 2501), dataset = c("285", "Cratopus")),
+  data = tibble(y = c(7502, 2501, 2701), dataset = c("285", "Cratopus", "h3n2_hmc")),
   linetype = 'dashed',
   colour = 'gray',
   linewidth = 1
@@ -463,27 +486,50 @@ ess.sum.emp <- full_join(
     approx.ess,
     by = c("dataset", "dist")
   ) %>%
-  mutate(small.approx = small) %>%
+  mutate(small.approx = small, high.approx = high) %>%
   select(-small) %>%
-  filter(dataset %in% c("Ireland_alpha_short", "Ireland_delta_short", "hcv.short", "RSV2.short", "Cratopus")) %>%
+  select(-high) %>%
+  filter(dataset %in% c("Ireland_alpha_clean.low", "Ireland_delta_clean.low", "hcv.low", "RSV2.low", "285", "Cratopus", "h3n2_hmc")) %>%
   pivot_longer(
     cols = c("small.pseudo", "small.frechet", "small.approx"),
     names_to = "method",
     values_to = "small",
     names_prefix = "small."
   ) %>%
-  select(dataset, dist, method, small) %>%
+  mutate(high = ifelse(method == "pseudo", high.pseudo, ifelse(method == "frechet", high.frechet, high.approx))) %>%
+  select(dataset, dist, method, small, high) %>%
   group_by(method, dist) %>%
-  summarize(low = sum(small))
+  summarize(small = sum(small), high = sum(high)) %>%
+  mutate(eq = 7 - small - high) %>%
+  mutate(x = as.integer(factor(method, levels = c("approx", "pseudo", "frechet"))))
+ # summarize(high = 7 - sum(small))
 
-ess.sum.emp.p <- ggplot(ess.sum.emp, aes(x = method, y = dist, fill = 5 - low)) +
-  geom_tile() +
-  scale_fill_gradient2(
-    name = "Datasets higher",
-    limits = c(0, 5),
-    low = "blue", 
-    high = "red",
-    midpoint = 2.5
+ess.sum.emp.p <- ggplot(ess.sum.emp, aes(y = dist)) +
+  geom_tile(aes(x = x - .3, fill = small), width = 0.3) +
+  #  geom_text(aes(label = high)) +
+  scale_fill_gradient(
+    name = "Lower",
+    limits = c(0, 7),
+    low = "white", 
+    high = "blue"
+  ) +
+  new_scale("fill") +
+  geom_tile(aes(x = x, fill = eq), width = 0.3) +
+  #  geom_text(aes(label = high)) +
+  scale_fill_gradient(
+    name = "Equal",
+    limits = c(0, 7),
+    low = "white", 
+    high = "black"
+  ) +
+  new_scale("fill") +
+  geom_tile(aes(x = x + 0.3, fill = high), width = 0.3) +
+#  geom_text(aes(label = high)) +
+  scale_fill_gradient(
+    name = "Higher",
+    limits = c(0, 7),
+    low = "white", 
+    high = "red"
   ) +
   scale_y_discrete(
     name = "Metric",
@@ -491,24 +537,23 @@ ess.sum.emp.p <- ggplot(ess.sum.emp, aes(x = method, y = dist, fill = 5 - low)) 
     limits = rev(metrics),
     labels = rev(metric.labels)
   ) +
-  scale_x_discrete(
+  scale_x_continuous(
     name = "Method",
-    breaks = c("approx", "pseudo", "frechet"),
-    limits = c("approx", "pseudo", "frechet"),
+    breaks = c(1, 2, 3),
+#    limits = c("approx", "pseudo", "frechet"),
     labels = c("approximate ESS", "pseudo ESS", "Frechet correlation ESS")
   ) +
   theme_minimal() +
   theme(panel.grid = element_blank())
-  
 
 postfix = ifelse(pres, "_pres", "")
 
-my_ggsave(ess.comb.weevil.p, paste0("plots/ess_comb_weevil", postfix, ".pdf"), width = 6, height = 3)
+my_ggsave(ess.comb.weevil.p, paste0("plots/ess_comb_weevil", postfix, ".pdf"), width = 9, height = 3)
 my_ggsave(ess.comb.emp.all.p, paste0("plots/ess_comb_emp_all", postfix, ".pdf"), width = 9, height = 12)
-my_ggsave(ess.comb.emp.p, paste0("plots/ess_comb_emp", postfix, ".pdf"), width = 6)
-my_ggsave(ess.comb.emp.short.p, paste0("plots/ess_comb_emp_short", postfix, ".pdf"), width = 6)
-my_ggsave(ess.comb.emp.low.p, paste0("plots/ess_comb_emp_low", postfix, ".pdf"), width = 6)
-my_ggsave(ess.comb.emp.finer.p, paste0("plots/ess_comb_emp_finer", postfix, ".pdf"), width = 6)
+#my_ggsave(ess.comb.emp.p, paste0("plots/ess_comb_emp", postfix, ".pdf"), width = 6)
+#my_ggsave(ess.comb.emp.short.p, paste0("plots/ess_comb_emp_short", postfix, ".pdf"), width = 6)
+#my_ggsave(ess.comb.emp.low.p, paste0("plots/ess_comb_emp_low", postfix, ".pdf"), width = 6)
+#my_ggsave(ess.comb.emp.finer.p, paste0("plots/ess_comb_emp_finer", postfix, ".pdf"), width = 6)
 my_ggsave(ess.comb.toy.p, paste0("plots/ess_comb_toy", postfix, ".pdf"))
 my_ggsave(ess.comb.nni.p, paste0("plots/ess_comb_nni", postfix, ".pdf"), width = ifelse(pres, 3, 9), height = ifelse(pres, 10.66, 5.33))
 my_ggsave(ess.comb.spr.p, paste0("plots/ess_comb_spr", postfix, ".pdf"), width = ifelse(pres, 3, 9), height = ifelse(pres, 10.66, 5.33))
