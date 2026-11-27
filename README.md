@@ -5,7 +5,7 @@ This repository contains code to reproduce the analyses in Jones et al. (2026) "
 - Likelihood difference vs distance (Figures 4 and 5, and Supp figs): `likelihood-distance.R`
 - MDS (Figure 3): `dist_mds_corr.R`
 - Gisaid information for the alpha and delta data sets: `Cov2_GISAID_information.xlsx`
-- ESS calculations `tree_ess.R`
+- ESS calculations `tree_ess.R`, `tree_ess_part.R`
 - Plots for ESS (Figures 1 and 2) `plot_ess.R`
 - Real-valued Toy data `real_data.R`
 
